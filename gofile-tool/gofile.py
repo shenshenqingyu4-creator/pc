@@ -58,35 +58,29 @@ process.stdin.on('data',x=>input+=x);
 process.stdin.on('end',()=>{
  try {
   const o=JSON.parse(input);
-  const captured=[];
-  const nodeCrypto=require('crypto');
-  const sandbox={
-   console,
-   navigator:{userAgent:o.ua,language:o.lang},
-   document:{cookie:''},
-   appdata:{},
-   atob:(s)=>Buffer.from(s,'base64').toString('binary'),
-   btoa:(s)=>Buffer.from(s,'binary').toString('base64'),
-   crypto:nodeCrypto.webcrypto,
-   Date,Math,String,Array,Object,Number,Boolean,JSON,
-   parseInt,parseFloat,isNaN,undefined,
-   Uint8Array,ArrayBuffer,TextEncoder,TextDecoder,
-   setTimeout,clearTimeout
-  };
-  sandbox.window=sandbox;
-  sandbox.self=sandbox;
-  sandbox.globalThis=sandbox;
-  vm.runInNewContext(o.script,sandbox,{timeout:5000});
-  if(typeof sandbox.generateWT!=='function') throw new Error('WT generator not found');
-  const original=sandbox._sha256;
-  if(typeof original!=='function') throw new Error('WT SHA-256 function not found');
-  sandbox._sha256=function(value){
-   captured.push(String(value));
-   return original.apply(this,arguments);
-  };
-  sandbox.generateWT(o.token);
-  if(!captured.length) throw new Error('WT input not captured');
-  process.stdout.write(captured[0]);
+  const sandbox={};
+  vm.createContext(sandbox);
+  const prelude = `var navigator = { userAgent: ${JSON.stringify(o.ua)}, language: ${JSON.stringify(o.lang)} };
+var appdata = {};
+var console = { error: function(){}, log: function(){}, warn: function(){} };
+var window = { location: { hostname: "gofile.io", search: "" }, navigator: navigator };
+var document = { cookie: "" };
+var atob = function(s){ return Buffer.from(s, "base64").toString("binary"); };
+var btoa = function(s){ return Buffer.from(s, "binary").toString("base64"); };
+var crypto = require("crypto").webcrypto;
+var TextEncoder = require("util").TextEncoder;
+var TextDecoder = require("util").TextDecoder;`;
+  sandbox.Buffer=Buffer;
+  sandbox.require=require;
+  vm.runInContext(prelude,sandbox,{timeout:3000});
+  vm.runInContext(o.script,sandbox,{timeout:5000});
+  const ok=vm.runInContext("typeof generateWT === 'function'",sandbox);
+  if(!ok) throw new Error('WT generator not found');
+  vm.runInContext('var __gofileRawInput = null; _sha256 = function(input){ __gofileRawInput = String(input); return "0".repeat(64); };',sandbox,{timeout:3000});
+  vm.runInContext('generateWT('+JSON.stringify(o.token)+')',sandbox,{timeout:3000});
+  const raw=vm.runInContext('__gofileRawInput',sandbox);
+  if(typeof raw!=='string'||!raw.length) throw new Error('WT input not captured by official-compatible hook');
+  process.stdout.write(raw);
  } catch(e) { process.stderr.write(String(e)); process.exit(2); }
 });
 """
