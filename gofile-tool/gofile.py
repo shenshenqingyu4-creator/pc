@@ -58,23 +58,35 @@ process.stdin.on('data',x=>input+=x);
 process.stdin.on('end',()=>{
  try {
   const o=JSON.parse(input);
-  let raw='';
+  const captured=[];
+  const nodeCrypto=require('crypto');
   const sandbox={
+   console,
    navigator:{userAgent:o.ua,language:o.lang},
+   document:{cookie:''},
    appdata:{},
-   console:{error(){},log(){},warn(){}},
-   window:{location:{hostname:'gofile.io',search:''}},
+   atob:(s)=>Buffer.from(s,'base64').toString('binary'),
+   btoa:(s)=>Buffer.from(s,'binary').toString('base64'),
+   crypto:nodeCrypto.webcrypto,
+   Date,Math,String,Array,Object,Number,Boolean,JSON,
+   parseInt,parseFloat,isNaN,undefined,
+   Uint8Array,ArrayBuffer,TextEncoder,TextDecoder,
+   setTimeout,clearTimeout
   };
-  vm.createContext(sandbox);
-  vm.runInContext(o.script,sandbox,{timeout:3000});
+  sandbox.window=sandbox;
+  sandbox.self=sandbox;
+  sandbox.globalThis=sandbox;
+  vm.runInNewContext(o.script,sandbox,{timeout:5000});
   if(typeof sandbox.generateWT!=='function') throw new Error('WT generator not found');
-  // The website script defines its own _sha256; hook it only after loading.
-  sandbox.__wtRaw='';
-  sandbox._sha256=(x)=>{sandbox.__wtRaw=String(x);return '0'.repeat(64);};
+  const original=sandbox._sha256;
+  if(typeof original!=='function') throw new Error('WT SHA-256 function not found');
+  sandbox._sha256=function(value){
+   captured.push(String(value));
+   return original.apply(this,arguments);
+  };
   sandbox.generateWT(o.token);
-  raw=sandbox.__wtRaw;
-  if(!raw) throw new Error('WT input not captured');
-  process.stdout.write(raw);
+  if(!captured.length) throw new Error('WT input not captured');
+  process.stdout.write(captured[0]);
  } catch(e) { process.stderr.write(String(e)); process.exit(2); }
 });
 """
