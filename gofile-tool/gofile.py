@@ -217,7 +217,7 @@ def main():
     files = list_files(s, token, cid)
     if not files:
         fail("分享内容中没有可访问的文件。")
-    print("\\n完整解析完成，共找到 %d 个文件：" % len(files))
+    print("\n完整解析完成，共找到 %d 个文件：" % len(files))
     for i, item in enumerate(files, 1):
         full_name = (item["path"] + "/" if item["path"] else "") + item["name"]
         size = item.get("size") or 0
@@ -225,9 +225,9 @@ def main():
     if len(files) == 1:
         selected = 0
     else:
-        choice = input("\\n输入文件序号（输入 a 复制全部直链）：").strip().lower()
+        choice = input("\n输入文件序号（输入 a 复制全部直链）：").strip().lower()
         if choice == "a":
-            all_links = "\\n".join(item["link"] for item in files)
+            all_links = "\n".join(item["link"] for item in files)
             if copy_link(all_links):
                 print("已复制全部 %d 条直链。" % len(files))
             else:
@@ -238,7 +238,7 @@ def main():
             fail("序号无效。")
         selected = int(choice) - 1
     name, link = files[selected]["name"], files[selected]["link"]
-    print("\\n文件：" + name)
+    print("\n文件：" + name)
     print("直链：" + link)
     if copy_link(link):
         print("\n已复制到剪贴板，可以粘贴到 Gopeed。")
