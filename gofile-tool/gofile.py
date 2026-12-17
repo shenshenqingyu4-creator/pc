@@ -130,30 +130,67 @@ def get_guest_token(session):
         fail("GoFile 没有返回访客账户 Token。")
     return token
 
-def list_files(session, token, content_id, visited=None):
+def list_files(session, token, content_id, visited=None, path=""):
     if visited is None:
         visited = set()
     if content_id in visited:
         return []
     visited.add(content_id)
-    params = {"page": 1, "pageSize": 1000, "sortField": "createTime", "sortDirection": -1}
-    data, envelope = api_call(session, "GET", "/contents/" + content_id, token=token, params=params)
-    result = []
+
+    # Fetch the content once to detect a share that points directly to a file.
+    data, _ = api_call(session, "GET", "/contents/" + content_id, token=token,
+                       params={"page": 1, "pageSize": 1000,
+                               "sortField": "name", "sortDirection": 1})
     if data.get("type") == "file":
         link = data.get("link")
-        if link:
-            result.append((data.get("name") or content_id, link))
-        return result
-    children = data.get("children") or {}
-    if isinstance(children, dict):
-        children = list(children.values())
-    for item in children:
+        return [{"name": data.get("name") or content_id,
+                 "path": path, "size": data.get("size") or 0, "link": link}] if link else []
+
+    # Folder contents are paginated. Merge every page before walking children.
+    children_by_id = {}
+    page = 1
+    while page <= 1000:
+        params = {"contentFilter": "", "page": page, "pageSize": 1000,
+                  "sortField": "name", "sortDirection": 1}
+        page_data, _ = api_call(session, "GET", "/contents/" + content_id,
+                                token=token, params=params)
+        children = page_data.get("children") or {}
+        if isinstance(children, dict):
+            children_by_id.update(children)
+            received = len(children)
+        elif isinstance(children, list):
+            for index, item in enumerate(children):
+                if isinstance(item, dict):
+                    children_by_id[str(item.get("id") or (str(page) + "-" + str(index)))] = item
+            received = len(children)
+        else:
+            received = 0
+
+        total_pages = page_data.get("totalPages", page_data.get("pages"))
+        if total_pages is None and page_data.get("totalChildCount") is not None:
+            size = int(page_data.get("pageSize") or 1000)
+            total_pages = (int(page_data["totalChildCount"]) + size - 1) // size
+        if total_pages is not None:
+            if page >= int(total_pages):
+                break
+        elif received < int(page_data.get("pageSize") or 1000):
+            break
+        page += 1
+    else:
+        fail("文件夹分页超过 1000 页，已停止，避免静默漏掉文件。")
+
+    result = []
+    for item in children_by_id.values():
         if not isinstance(item, dict):
             continue
-        if item.get("type") == "file" and item.get("link"):
-            result.append((item.get("name") or item.get("id") or "file", item["link"]))
+        name = item.get("name") or item.get("id") or "file"
+        if item.get("type") == "file":
+            if item.get("link"):
+                result.append({"name": name, "path": path,
+                               "size": item.get("size") or 0, "link": item["link"]})
         elif item.get("type") == "folder" and item.get("id") and item.get("canAccess") is not False:
-            result.extend(list_files(session, token, item["id"], visited))
+            child_path = (path + "/" if path else "") + name
+            result.extend(list_files(session, token, item["id"], visited, child_path))
     return result
 
 def copy_link(link):
@@ -176,20 +213,32 @@ def main():
     s.headers.update({"User-Agent": UA})
     print("正在连接 GoFile 并解析分享内容……")
     token = get_guest_token(s)
+    print("正在递归读取所有分页和子文件夹……")
     files = list_files(s, token, cid)
     if not files:
         fail("分享内容中没有可访问的文件。")
+    print("\\n完整解析完成，共找到 %d 个文件：" % len(files))
+    for i, item in enumerate(files, 1):
+        full_name = (item["path"] + "/" if item["path"] else "") + item["name"]
+        size = item.get("size") or 0
+        print("%d. %s  [%s]" % (i, full_name, str(size) + " B" if size else "大小未知"))
     if len(files) == 1:
-        name, link = files[0]
+        selected = 0
     else:
-        print("\n找到以下文件：")
-        for i, (name, _) in enumerate(files, 1):
-            print("%d. %s" % (i, name))
-        choice = input("选择要复制的序号：").strip()
+        choice = input("\\n输入文件序号（输入 a 复制全部直链）：").strip().lower()
+        if choice == "a":
+            all_links = "\\n".join(item["link"] for item in files)
+            if copy_link(all_links):
+                print("已复制全部 %d 条直链。" % len(files))
+            else:
+                print(all_links)
+                print("剪贴板不可用，请手动复制。")
+            return
         if not choice.isdigit() or not 1 <= int(choice) <= len(files):
             fail("序号无效。")
-        name, link = files[int(choice)-1]
-    print("\n文件：" + name)
+        selected = int(choice) - 1
+    name, link = files[selected]["name"], files[selected]["link"]
+    print("\\n文件：" + name)
     print("直链：" + link)
     if copy_link(link):
         print("\n已复制到剪贴板，可以粘贴到 Gopeed。")
