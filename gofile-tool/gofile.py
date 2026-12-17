@@ -64,12 +64,15 @@ process.stdin.on('end',()=>{
    appdata:{},
    console:{error(){},log(){},warn(){}},
    window:{location:{hostname:'gofile.io',search:''}},
-   _sha256:(x)=>{raw=String(x);return '0'.repeat(64);}
   };
   vm.createContext(sandbox);
   vm.runInContext(o.script,sandbox,{timeout:3000});
   if(typeof sandbox.generateWT!=='function') throw new Error('WT generator not found');
+  // The website script defines its own _sha256; hook it only after loading.
+  sandbox.__wtRaw='';
+  sandbox._sha256=(x)=>{sandbox.__wtRaw=String(x);return '0'.repeat(64);};
   sandbox.generateWT(o.token);
+  raw=sandbox.__wtRaw;
   if(!raw) throw new Error('WT input not captured');
   process.stdout.write(raw);
  } catch(e) { process.stderr.write(String(e)); process.exit(2); }
