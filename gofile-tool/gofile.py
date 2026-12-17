@@ -35,7 +35,7 @@ def website_token(session, account_token):
     if m:
         from urllib.parse import urljoin
         candidates.append(urljoin(SITE, m.group(1)))
-    candidates += [SITE + "js/wt.obf.js", SITE + "dist/js/wt.obf.js"]
+    candidates += [SITE + "dist/js/wt.obf.js", SITE + "js/wt.obf.js"]
     script = None
     for url in candidates:
         try:
